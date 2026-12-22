@@ -44,9 +44,9 @@ def _decide(messages) -> AIMessage:
         return _tool_call("delete_note", note_id=int(found[1]))
     if isinstance(last, ToolMessage):
         return AIMessage(content=f"처리했어요. {last.text}")
-    if found := re.match(r"메모:\s*(.+)", last.text, re.S):
+    if found := re.match(r"메모:\s*(.+)", last.text, re.DOTALL):
         return _tool_call("create_note", content=found[1])
-    if found := re.match(r"찾기:\s*(.*)", last.text, re.S):
+    if found := re.match(r"찾기:\s*(.*)", last.text, re.DOTALL):
         return _tool_call("search_notes", query=found[1])
     if last.text.strip() == "오류":
         raise RuntimeError("연습용 모델이 일부러 낸 오류")
@@ -55,7 +55,9 @@ def _decide(messages) -> AIMessage:
 
 def _chunks(message: AIMessage):
     if message.tool_calls:
-        yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_calls=message.tool_calls))
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content="", tool_calls=message.tool_calls)
+        )
         return
     for word in re.findall(r"\S+\s*", message.text):
         yield ChatGenerationChunk(message=AIMessageChunk(content=word))
@@ -89,4 +91,6 @@ class PracticeModel(BaseChatModel):
 def get_model() -> BaseChatModel:
     if settings.model == "practice":
         return PracticeModel()
-    return init_chat_model(settings.model, timeout=settings.model_timeout, max_retries=2)
+    return init_chat_model(
+        settings.model, timeout=settings.model_timeout, max_retries=2
+    )

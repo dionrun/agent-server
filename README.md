@@ -104,6 +104,7 @@ FastAPI는 함수의 타입 표시를 읽어 요청을 검증합니다. Pydantic
 class NoteIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
+
 @app.post("/notes", status_code=201)
 async def create(body: NoteIn) -> NoteOut: ...
 ```
@@ -266,6 +267,7 @@ psql lab -c "INSERT INTO notes (user_id, content) VALUES (1, '처음')"
 engine = create_async_engine(settings.database_url)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
+
 async def get_session() -> AsyncIterator[AsyncSession]:
     async with SessionLocal() as session:
         yield session
@@ -391,6 +393,7 @@ class Note(Base):
 ```python
 class TooManySteps(Exception): ...
 
+
 async def run_loop(model, tools, messages, max_steps=10) -> list[BaseMessage]: ...
 ```
 
@@ -454,6 +457,7 @@ LangChain의 [`create_agent`](https://docs.langchain.com/oss/python/langchain/ag
 class Context:
     user_id: int
 
+
 @tool
 async def search_notes(query: str, runtime: ToolRuntime[Context]) -> str:
     """단어가 들어 있는 메모를 찾는다."""
@@ -472,7 +476,9 @@ SSE는 응답을 끊지 않고 이벤트를 조금씩 보내는 방식입니다.
 
 ```python
 @app.post("/threads/{thread_id}/runs", response_class=EventSourceResponse)
-async def run(body: RunIn, thread: ThreadDep, request: Request) -> AsyncIterable[ServerSentEvent]:
+async def run(
+    body: RunIn, thread: ThreadDep, request: Request
+) -> AsyncIterable[ServerSentEvent]:
     async for part in request.app.state.agent.astream(
         {"messages": [{"role": "user", "content": body.text}]},
         context=Context(user_id=thread.user_id),
@@ -749,8 +755,11 @@ uv run pytest ~/agent-server-study/checks/test_08_worker.py
 ```python
 async with SessionLocal() as session, session.begin():
     job = await session.scalar(
-        select(Job).where(Job.status == "queued").order_by(Job.id)
-        .limit(1).with_for_update(skip_locked=True)
+        select(Job)
+        .where(Job.status == "queued")
+        .order_by(Job.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
     )
 ```
 
