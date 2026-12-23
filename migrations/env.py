@@ -22,7 +22,9 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))  # 접속할 DB
+config.set_main_option(
+    "sqlalchemy.url", settings.database_url.replace("%", "%%")
+)  # 접속할 DB
 target_metadata = Base.metadata  # 기준이 될 모델
 
 # other values from the config, defined by the needs of env.py,
