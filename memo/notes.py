@@ -19,15 +19,12 @@ async def create_note(
 async def search_notes(
     session: AsyncSession, user_id: int, q: str | None = None
 ) -> list[Note]:
-    statement = (
-        select(Note)
-        .where(
-            Note.user_id == user_id,
-            q is None or Note.content.contains(q, autoescape=True),
-        )
-        .order_by(Note.created_at.desc())
-    )
-    return [await session.scalars(statement)]
+    statement = select(Note).where(Note.user_id == user_id)
+    if q is not None:
+        statement = statement.where(Note.content.contains(q, autoescape=True))
+    statement = statement.order_by(Note.created_at.desc())
+    result = await session.scalars(statement)
+    return list(result)
 
 
 async def get_note(session: AsyncSession, user_id: int, note_id: int) -> Note | None:
@@ -36,7 +33,11 @@ async def get_note(session: AsyncSession, user_id: int, note_id: int) -> Note | 
 
 
 async def delete_note(session: AsyncSession, user_id: int, note_id: int) -> bool:
-    statement = delete(Note).where(Note.id == note_id, Note.user_id == user_id)
-    result = await session.execute(statement)
+    statement = (
+        delete(Note)
+        .where(Note.id == note_id, Note.user_id == user_id)
+        .returning(Note.id)
+    )
+    deleted_id = await session.scalar(statement)
     await session.commit()
-    return result.rowcount == 1
+    return deleted_id is not None

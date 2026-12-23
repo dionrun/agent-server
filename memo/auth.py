@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from memo.db import get_session
 from memo.models import User
 
 bearer = HTTPBearer(auto_error=False)
@@ -26,7 +27,7 @@ async def create_user(session: AsyncSession) -> str:
 
 
 async def current_user(
-    session: AsyncSession,
+    session: Annotated[AsyncSession, Depends(get_session)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
     if credentials:
