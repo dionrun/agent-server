@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,13 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from memo.auth import create_user, current_user
 from memo.db import get_session
-from memo.models import Note, User
+from memo.models import Note, Thread, User
 from memo.notes import create_note, delete_note, get_note, search_notes
 
 app = FastAPI()
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[User, Depends(current_user)]
+
+# 사용자와 메모
 
 
 class UserOut(BaseModel):
@@ -59,3 +62,19 @@ async def get(id: int, user: UserDep, session: SessionDep) -> NoteOut:
 async def delete(id: int, user: UserDep, session: SessionDep) -> None:
     if not await delete_note(session, user_id=user.id, note_id=id):
         raise HTTPException(status_code=404, detail="메모가 없습니다")
+
+
+# 대화와 실행
+
+
+class ThreadOut(BaseModel):
+    id: UUID
+
+
+@app.post("/threads", status_code=201)
+async def create_thread(user: UserDep, session: SessionDep) -> ThreadOut:
+    thread = Thread(user_id=user.id)
+    session.add(thread)
+    await session.commit()
+    await session.refresh(thread)
+    return ThreadOut(id=thread.id)
