@@ -85,12 +85,31 @@ uv add "fastapi[standard]" "sqlalchemy[asyncio]>=2.0,<2.1" "psycopg[binary,pool]
 uv add --dev pytest
 
 printf '.venv/\n.env\n__pycache__/\n.pytest_cache/\n.DS_Store\n' > .gitignore
-mkdir memo && touch memo/__init__.py
-cp ~/agent-server-study/starter/*.py memo/
+mkdir -p memo/{core,models,schemas,services,routers,agent}
+touch memo/__init__.py memo/{core,schemas,services,routers,agent}/__init__.py
+cp ~/agent-server-study/starter/config.py memo/core/
+cp ~/agent-server-study/starter/llm.py memo/agent/
+sed -i '' 's/from .config import/from memo.core.config import/' memo/agent/llm.py
 cp ~/agent-server-study/starter/env.example .env
 ```
 
-복사한 파일은 두 개입니다. `config.py`는 `.env`를 읽습니다. `llm.py`는 **API 키 없이 쓰는 연습용 모델**입니다. “메모: 우유 사기”처럼 정해진 말에만 반응하므로, 돈을 쓰지 않고 매번 같은 결과로 연습할 수 있습니다.
+코드는 역할별 폴더에 나눠 담습니다.
+
+```
+memo/
+  main.py          # app, lifespan, 라우터 등록
+  dependencies.py  # 여러 라우터가 함께 쓰는 의존성
+  core/            # 설정, DB, 인증
+  models/          # 테이블
+  schemas/         # 요청과 응답의 모양
+  services/        # DB를 읽고 쓰는 함수
+  routers/         # API
+  agent/           # 모델, 루프, 도구
+```
+
+정답(`solutions/`)은 폴더를 나누지 않은 형태입니다. 같은 이름의 파일이나 함수를 찾아 비교하세요.
+
+복사한 파일은 두 개입니다. `core/config.py`는 `.env`를 읽습니다. `agent/llm.py`는 **API 키 없이 쓰는 연습용 모델**입니다. “메모: 우유 사기”처럼 정해진 말에만 반응하므로, 돈을 쓰지 않고 매번 같은 결과로 연습할 수 있습니다.
 
 - [x] `git status`에 `.env`가 보이지 않는지 확인하고 첫 커밋을 한다. 키가 한 번이라도 GitHub에 올라가면 지워도 기록에 남으므로, 그때는 키를 폐기해야 한다.
 
@@ -105,7 +124,10 @@ class NoteIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
-@app.post("/notes", status_code=201)
+router = APIRouter(prefix="/notes")
+
+
+@router.post("", status_code=201)  # POST /notes
 async def create(body: NoteIn) -> NoteOut: ...
 ```
 
@@ -113,7 +135,7 @@ async def create(body: NoteIn) -> NoteOut: ...
 
 ### 만들기
 
-`memo/main.py`에 메모 API를 만듭니다. 저장은 딕셔너리로 합니다.
+메모 API를 만듭니다. 라우트는 `memo/routers/notes.py`에, `NoteIn`과 `NoteOut`은 `memo/schemas/note.py`에 두고, `memo/main.py`에서 `app.include_router(notes.router)`로 등록합니다. `APIRouter`는 Express의 `Router`와 비슷합니다. 저장은 딕셔너리로 합니다.
 
 - [ ] `POST /notes`: `{content}`를 받아 201과 `{id, content, created_at}`를 돌려준다. 내용은 1\~2000자.
 - [ ] `GET /notes?q=단어`: 단어가 들어 있는 메모 목록. `q`가 없으면 전체.
@@ -263,7 +285,7 @@ psql lab -c "INSERT INTO notes (user_id, content) VALUES (1, '처음')"
 - **의존성 주입:** `Depends(함수)`를 적으면 FastAPI가 라우트보다 먼저 그 함수를 실행해 결과를 넣어줍니다.
 
 ```python
-# memo/db.py
+# memo/core/db.py
 engine = create_async_engine(settings.database_url)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -277,12 +299,12 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 1단계의 딕셔너리를 PostgreSQL로 바꿉니다. 파일 이름과 함수 이름은 채점에 쓰이니 그대로 지켜주세요.
 
-- [ ] `memo/db.py`: 위 코드
-- [ ] `memo/models.py`: 2단계의 두 테이블을 `User`, `Note`로 옮긴다.
+- [ ] `memo/core/db.py`: 위 코드
+- [ ] `memo/models/`: 2단계의 두 테이블을 `User`(`user.py`), `Note`(`note.py`)로 옮긴다. `Base`는 `base.py`에 두고, `__init__.py`에서 모두 import한다. 여기에 빠진 모델은 Alembic이 알지 못한다.
 - [ ] `uv run alembic init -t async migrations`를 실행하고 `migrations/env.py`를 고친다.
 
 ```python
-from memo.config import settings
+from memo.core.config import settings
 from memo.models import Base
 
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
@@ -296,8 +318,9 @@ uv run alembic revision --autogenerate -m "users and notes"
 uv run alembic upgrade head
 ```
 
-- [ ] `memo/notes.py`: `create_note`, `search_notes`, `get_note`, `delete_note`. 모두 `(session, user_id, ...)`를 받는다. 라우트와 에이전트 도구가 같이 쓸 함수다.
-- [ ] `POST /users`: 임의의 토큰을 만들어 `{token}`으로 돌려준다. **DB에는 해시만 저장한다.**
+- [ ] `memo/services/notes.py`: `create_note`, `search_notes`, `get_note`, `delete_note`. 모두 `(session, user_id, ...)`를 받는다. 라우트와 에이전트 도구가 같이 쓸 함수다.
+- [ ] `POST /users`(`routers/users.py`): 임의의 토큰을 만들어 `{token}`으로 돌려준다. **DB에는 해시만 저장한다.**
+- [ ] 토큰 확인은 `memo/core/auth.py`에 만들고, `SessionDep`과 `UserDep`은 `memo/dependencies.py`에 둔다.
 - [ ] 메모 라우트는 `Authorization: Bearer <토큰>`이 없거나 틀리면 401을 돌려준다.
 - [ ] 남의 메모는 404로 답한다. 목록은 최신순으로 준다.
 
@@ -388,7 +411,7 @@ class Note(Base):
 
 ### 만들기
 
-`memo/loop.py`에 프레임워크 없이 짭니다.
+`memo/agent/loop.py`에 프레임워크 없이 짭니다.
 
 ```python
 class TooManySteps(Exception): ...
@@ -469,13 +492,13 @@ SSE는 응답을 끊지 않고 이벤트를 조금씩 보내는 방식입니다.
 
 ### 만들기
 
-- [ ] `Thread` 모델(UUID `id`, `user_id`, `created_at`)을 추가하고 마이그레이션한다.
-- [ ] `POST /threads`: 대화를 만들고 201과 `{id}`를 돌려준다.
-- [ ] `memo/agent.py`: `create_note`, `search_notes` 도구와 `build_agent()`를 만든다. 도구는 3단계의 `notes.py` 함수를 부르고, DB 세션은 `SessionLocal()`로 직접 연다.
+- [ ] `Thread` 모델(UUID `id`, `user_id`, `created_at`)을 `memo/models/thread.py`에 추가하고 마이그레이션한다.
+- [ ] `POST /threads`(`routers/threads.py`): 대화를 만들고 201과 `{id}`를 돌려준다.
+- [ ] `memo/agent/builder.py`: `create_note`, `search_notes` 도구와 `build_agent()`를 만든다. 도구는 3단계의 `services/notes.py` 함수를 부르고, DB 세션은 `SessionLocal()`로 직접 연다.
 - [ ] `POST /threads/{id}/runs`: `{text}`를 받아 에이전트를 실행하고 SSE로 보낸다. 내 대화가 아니면 404.
 
 ```python
-@app.post("/threads/{thread_id}/runs", response_class=EventSourceResponse)
+@router.post("/{thread_id}/runs", response_class=EventSourceResponse)
 async def run(
     body: RunIn, thread: ThreadDep, request: Request
 ) -> AsyncIterable[ServerSentEvent]:
@@ -491,7 +514,7 @@ async def run(
     yield ServerSentEvent(event="done", data={})
 ```
 
-`ThreadDep`는 로그인한 사용자의 대화를 찾아주는 의존성입니다. 직접 만들어 보세요. `app.state.agent`는 `lifespan`에서 한 번만 만듭니다.
+`ThreadDep`는 로그인한 사용자의 대화를 찾아주는 의존성입니다. `memo/dependencies.py`에 직접 만들어 보세요. `app.state.agent`는 `memo/main.py`의 `lifespan`에서 한 번만 만듭니다.
 
 ### 채점
 
@@ -561,7 +584,7 @@ LangGraph는 루프를 그래프로 표현합니다. **노드**는 할 일이고
 
 ### 만들기
 
-`create_agent`를 직접 짠 그래프로 바꿉니다.
+`memo/agent/builder.py`의 `create_agent`를 직접 짠 그래프로 바꿉니다.
 
 ```python
 def build_agent(checkpointer):
@@ -578,7 +601,7 @@ def build_agent(checkpointer):
 ```
 
 - [ ] 엣지를 완성한다. 시작하면 `model`로, 도구 요청이 있으면 `tools`로, `tools`가 끝나면 다시 `model`로 간다.
-- [ ] `lifespan`에서 `AsyncPostgresSaver`를 열고 `setup()`을 부른 뒤 `build_agent(checkpointer)`에 넘긴다. 주소는 `+psycopg`를 뺀 `postgresql://` 형식이다.
+- [ ] `main.py`의 `lifespan`에서 `AsyncPostgresSaver`를 열고 `setup()`을 부른 뒤 `build_agent(checkpointer)`에 넘긴다. 주소는 `+psycopg`를 뺀 `postgresql://` 형식이다.
 - [ ] 실행할 때 `{"configurable": {"thread_id": ...}}`를 넘긴다.
 - [ ] `delete_note` 도구를 추가한다. 지우기 전에 `interrupt({"action": "delete_note", "note_id": note_id})`로 묻고, 답이 `True`일 때만 지운다.
 - [ ] `stream_mode`에 `"updates"`를 추가한다. `part["data"]`에 `"__interrupt__"`가 있으면 그 값을 `approval` 이벤트로 보낸다.
@@ -668,7 +691,7 @@ LangGraph는 주인을 확인하지 않습니다. `threads` 테이블에서 사�
 - [ ] 모델 호출을 `asyncio.timeout(settings.model_timeout)`으로 감싼다.
 - [ ] 실행 설정에 `"recursion_limit": 20`을 넣어 끝없는 반복을 끊는다.
 - [ ] `notes`에 `source_key`를 추가하고 `(user_id, source_key)`에 유니크 제약을 건 뒤 마이그레이션한다.
-- [ ] `create_note(session, user_id, content, source_key=None)`: 같은 `source_key`로 다시 부르면 새로 만들지 않고 기존 메모를 돌려준다.
+- [ ] `services/notes.py`의 `create_note(session, user_id, content, source_key=None)`: 같은 `source_key`로 다시 부르면 새로 만들지 않고 기존 메모를 돌려준다.
 - [ ] 도구에서는 `source_key=runtime.tool_call_id`를 넘긴다.
 
 ### 채점
@@ -734,9 +757,9 @@ PostgreSQL용 `insert`를 `sqlalchemy.dialects.postgresql`에서 가져와 `.on_
 
 ### 만들기
 
-- [ ] `Job` 모델(테이블 이름 `jobs`): `id`, `thread_id`, `text`, `status`, `attempts`, `output`, `created_at`. 처음 상태는 `queued`.
-- [ ] `POST /threads/{id}/jobs`: `{text}`를 받아 저장하고 202와 `{id, status, output}`를 돌려준다.
-- [ ] `GET /jobs/{id}`: 작업의 상태. 남의 작업은 404.
+- [ ] `Job` 모델(`memo/models/job.py`, 테이블 이름 `jobs`): `id`, `thread_id`, `text`, `status`, `attempts`, `output`, `created_at`. 처음 상태는 `queued`.
+- [ ] `POST /threads/{id}/jobs`: `{text}`를 받아 저장하고 202와 `{id, status, output}`를 돌려준다(`routers/threads.py`).
+- [ ] `GET /jobs/{id}`(`routers/jobs.py`): 작업의 상태. 남의 작업은 404.
 - [ ] `memo/worker.py`의 `work_once(agent) -> bool`: 작업 하나를 처리하면 `True`, 없으면 `False`.
 - [ ] 처리 결과에 따라 상태를 `done`, `failed`, `waiting`(승인 대기)으로 바꾼다. `done`이면 마지막 답을 `output`에 저장한다.
 - [ ] `python -m memo.worker`로 실행하면 계속 일을 찾고, 없으면 1초 쉰다.
