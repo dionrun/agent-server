@@ -6,7 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from memo.config import settings
+from memo.core.config import settings
 from memo.models import Base
 
 # this is the Alembic Config object, which provides

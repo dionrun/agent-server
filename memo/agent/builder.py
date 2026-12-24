@@ -3,9 +3,9 @@ from dataclasses import dataclass
 from langchain.agents import create_agent
 from langchain.tools import ToolRuntime, tool
 
-from memo import notes
-from memo.db import SessionLocal
-from memo.llm import get_model
+from memo.agent.llm import get_model
+from memo.core.db import SessionLocal
+from memo.services import notes
 
 
 @dataclass

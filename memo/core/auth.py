@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from memo.db import get_session
+from memo.core.db import get_session
 from memo.models import User
 
 bearer = HTTPBearer(auto_error=False)
