@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 
 from langchain.messages import SystemMessage
@@ -8,6 +9,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import interrupt
 
 from memo.agent.llm import get_model
+from memo.core.config import settings
 from memo.core.db import SessionLocal
 from memo.services import notes
 
@@ -57,7 +59,9 @@ def build_agent(checkpointer: AsyncPostgresSaver):
 
     async def call_model(state: MessagesState):
         messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
-        return {"messages": [await model.ainvoke(input=messages)]}
+        async with asyncio.timeout(settings.model_timeout):
+            answer = await model.ainvoke(input=messages)
+        return {"messages": [answer]}
 
     graph = StateGraph(state_schema=MessagesState, context_schema=Context)
     graph.add_node(node="model", action=call_model)
