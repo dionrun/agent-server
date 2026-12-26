@@ -11,8 +11,6 @@ from langgraph.types import Command
 from memo.agent.builder import Context
 from memo.dependencies import AgentDep, SessionDep, ThreadDep, UserDep
 from memo.models import Thread
-from memo.models.job import Job
-from memo.schemas.job import JobIn, JobOut
 from memo.schemas.thread import RunIn, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
@@ -95,15 +93,3 @@ async def run(
         yield ServerSentEvent(event="error", data="답을 만드는 중에 문제가 생겼어요.")
     else:
         yield ServerSentEvent(event="done", data={})
-
-
-@router.post("/{thread_id}/jobs", response_model=JobOut, status_code=202)
-async def create_job(body: JobIn, thread: ThreadDep, session: SessionDep) -> Job:
-    job = Job(
-        thread_id=thread.id,
-        text=body.text,
-    )
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
-    return job
