@@ -1,3 +1,5 @@
+"""학습용. 프레임워크 없이 만든 에이전트 루프입니다. 서버는 builder.py의 그래프를 씁니다."""
+
 from collections.abc import Awaitable, Callable
 
 from langchain.chat_models import BaseChatModel
@@ -18,7 +20,6 @@ async def run_loop(
     history = list(messages)
 
     for _ in range(max_steps):
-        print(history)
         answer = await model.ainvoke(history)
         history.append(answer)
 
@@ -26,8 +27,8 @@ async def run_loop(
             return history
 
         for call in answer.tool_calls:
-            toll_message = await run_tool(tools, call)
-            history.append(ToolMessage(toll_message, tool_call_id=call["id"]))
+            tool_message = await run_tool(tools, call)
+            history.append(ToolMessage(tool_message, tool_call_id=call["id"]))
 
     raise TooManySteps(f"{max_steps}번 안에 끝나지 않았습니다")
 

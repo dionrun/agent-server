@@ -1,3 +1,4 @@
+-- 학습용(2단계). 실제 테이블은 memo/models/와 migrations/가 만듭니다.
 CREATE TABLE users (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   token_hash text NOT NULL UNIQUE,
