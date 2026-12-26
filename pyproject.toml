@@ -21,3 +21,7 @@ dev = [
 
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP", "ASYNC"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
