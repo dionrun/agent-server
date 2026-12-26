@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -86,7 +86,7 @@ def build_agent(checkpointer: AsyncPostgresSaver):
 
 
 @asynccontextmanager
-async def open_agent() -> AsyncIterator[CompiledStateGraph[Any, Context]]:
+async def open_agent() -> AsyncGenerator[CompiledStateGraph[Any, Context]]:
     """체크포인터에 연결해 에이전트를 만든다. 서버와 워커가 함께 쓴다."""
     url = settings.database_url.replace("+psycopg", "")
     async with AsyncPostgresSaver.from_conn_string(url) as checkpointer:
