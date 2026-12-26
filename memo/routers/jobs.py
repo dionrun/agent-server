@@ -1,16 +1,20 @@
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from memo.dependencies import SessionDep, ThreadDep, UserDep
-from memo.models.job import Job
-from memo.models.thread import Thread
+from memo.dependencies import AgentDep, SessionDep, ThreadDep, UserDep
+from memo.models import Job, Thread
 from memo.schemas.job import JobIn, JobOut
+from memo.services.runs import is_waiting
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
 @router.post("/{thread_id}", response_model=JobOut, status_code=202)
-async def create_job(body: JobIn, thread: ThreadDep, session: SessionDep) -> Job:
+async def create_job(
+    body: JobIn, thread: ThreadDep, session: SessionDep, agent: AgentDep
+) -> Job:
+    if await is_waiting(agent, thread):
+        raise HTTPException(409)  # 새 작업을 받으면 승인 요청이 사라진다
     job = Job(
         thread_id=thread.id,
         text=body.text,
