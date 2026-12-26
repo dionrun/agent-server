@@ -9,7 +9,7 @@ from memo.schemas.job import JobIn, JobOut
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
-@router.post("/{thread_id}/jobs", response_model=JobOut, status_code=202)
+@router.post("/{thread_id}", response_model=JobOut, status_code=202)
 async def create_job(body: JobIn, thread: ThreadDep, session: SessionDep) -> Job:
     job = Job(
         thread_id=thread.id,

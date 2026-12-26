@@ -758,7 +758,7 @@ PostgreSQL용 `insert`를 `sqlalchemy.dialects.postgresql`에서 가져와 `.on_
 ### 만들기
 
 - [ ] `Job` 모델(`memo/models/job.py`, 테이블 이름 `jobs`): `id`, `thread_id`, `text`, `status`, `attempts`, `output`, `created_at`. 처음 상태는 `queued`.
-- [ ] `POST /threads/{id}/jobs`: `{text}`를 받아 저장하고 202와 `{id, status, output}`를 돌려준다(`routers/threads.py`).
+- [ ] `POST /jobs/{thread_id}`: `{text}`를 받아 저장하고 202와 `{id, status, output}`를 돌려준다(`routers/jobs.py`).
 - [ ] `GET /jobs/{id}`(`routers/jobs.py`): 작업의 상태. 남의 작업은 404.
 - [ ] `memo/worker.py`의 `work_once(agent) -> bool`: 작업 하나를 처리하면 `True`, 없으면 `False`.
 - [ ] 처리 결과에 따라 상태를 `done`, `failed`, `waiting`(승인 대기)으로 바꾼다. `done`이면 마지막 답을 `output`에 저장한다.
