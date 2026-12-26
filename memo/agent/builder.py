@@ -5,6 +5,7 @@ from langchain.tools import ToolRuntime, tool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.types import interrupt
 
 from memo.agent.llm import get_model
 from memo.core.db import SessionLocal
@@ -34,7 +35,20 @@ async def search_notes(query: str, runtime: ToolRuntime[Context]) -> str:
         return "\n".join(f"[{note.id}] {note.content}" for note in searched)
 
 
-TOOLS = [create_note, search_notes]
+@tool
+async def delete_note(note_id: int, runtime: ToolRuntime[Context]) -> str:
+    """번호로 메모를 삭제한다."""
+    approved = interrupt({"action": "delete_note", "note_id": note_id})
+    if approved is not True:
+        return "삭제를 취소했습니다."
+    async with SessionLocal() as session:
+        deleted = await notes.delete_note(session, runtime.context.user_id, note_id)
+        if deleted is True:
+            return f"{note_id}번 메모를 지웠습니다."
+        return "메모가 없습니다."
+
+
+TOOLS = [create_note, search_notes, delete_note]
 SYSTEM_PROMPT = "당신은 메모 비서입니다. 짧게 답하세요."
 
 

@@ -1,8 +1,11 @@
 from collections.abc import AsyncIterable
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langchain.messages import AIMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command
 
 from memo.agent.builder import Context
 from memo.dependencies import AgentDep, SessionDep, ThreadDep, UserDep
@@ -10,6 +13,23 @@ from memo.models import Thread
 from memo.schemas.thread import RunIn, ThreadOut
 
 router = APIRouter(prefix="/threads", tags=["threads"])
+
+
+async def agent_input(body: RunIn, thread: ThreadDep, agent: AgentDep):
+    config: RunnableConfig = {"configurable": {"thread_id": str(thread.id)}}
+    waiting = bool((await agent.aget_state(config)).interrupts)
+
+    if body.approve is None:
+        if waiting is True:
+            raise HTTPException(409)
+        return {"messages": [{"role": "user", "content": body.text}]}
+
+    if waiting is True:
+        return Command(resume=body.approve)
+    raise HTTPException(409)  # 대기 중이 아닌데 승인이 옴
+
+
+InputDep = Annotated[dict | Command, Depends(agent_input)]
 
 
 @router.post("", response_model=ThreadOut, status_code=201)
@@ -23,10 +43,10 @@ async def create_thread(user: UserDep, session: SessionDep) -> ThreadOut:
 
 @router.post("/{thread_id}/runs", response_class=EventSourceResponse)
 async def run(
-    body: RunIn, thread: ThreadDep, agent: AgentDep
+    given: InputDep, thread: ThreadDep, agent: AgentDep
 ) -> AsyncIterable[ServerSentEvent]:
     async for part in agent.astream(
-        input={"messages": [{"role": "user", "content": body.text}]},
+        input=given,
         config={"configurable": {"thread_id": str(thread.id)}},
         context=Context(user_id=thread.user_id),
         stream_mode=["messages", "updates"],
@@ -58,5 +78,9 @@ async def run(
                         ],
                     },
                 )
+
+        elif part["type"] == "updates":  # __interrupt__
+            for pending in part["data"]["__interrupt__"]:
+                yield ServerSentEvent(event="approval", data=pending.value)
 
     yield ServerSentEvent(event="done", data={})
