@@ -27,6 +27,7 @@ async def run(
 ) -> AsyncIterable[ServerSentEvent]:
     async for part in agent.astream(
         input={"messages": [{"role": "user", "content": body.text}]},
+        config={"configurable": {"thread_id": str(thread.id)}},
         context=Context(user_id=thread.user_id),
         stream_mode=["messages"],
         version="v2",

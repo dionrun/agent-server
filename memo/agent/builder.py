@@ -1,7 +1,10 @@
 from dataclasses import dataclass
 
-from langchain.agents import create_agent
+from langchain.messages import SystemMessage
 from langchain.tools import ToolRuntime, tool
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
 
 from memo.agent.llm import get_model
 from memo.core.db import SessionLocal
@@ -31,10 +34,23 @@ async def search_notes(query: str, runtime: ToolRuntime[Context]) -> str:
         return "\n".join(f"[{note.id}] {note.content}" for note in searched)
 
 
-def build_agent():
-    return create_agent(
-        model=get_model(),
-        tools=[create_note, search_notes],
-        system_prompt="당신은 메모 비서입니다. 짧게 답하세요.",
-        context_schema=Context,
-    )
+TOOLS = [create_note, search_notes]
+SYSTEM_PROMPT = "당신은 메모 비서입니다. 짧게 답하세요."
+
+
+def build_agent(checkpointer: AsyncPostgresSaver):
+    model = get_model().bind_tools(TOOLS)
+
+    async def call_model(state: MessagesState):
+        messages = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+        return {"messages": [await model.ainvoke(input=messages)]}
+
+    graph = StateGraph(state_schema=MessagesState, context_schema=Context)
+    graph.add_node(node="model", action=call_model)
+    graph.add_node(node="tools", action=ToolNode(TOOLS))
+
+    graph.add_edge(START, "model")
+    graph.add_conditional_edges("model", tools_condition)
+    graph.add_edge("tools", "model")
+
+    return graph.compile(checkpointer=checkpointer)
