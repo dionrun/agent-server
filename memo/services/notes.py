@@ -1,18 +1,26 @@
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from memo.models import Note
 
 
 async def create_note(
-    session: AsyncSession,
-    user_id: int,
-    content: str,
+    session: AsyncSession, user_id: int, content: str, source_key: str | None = None
 ) -> Note:
-    note = Note(user_id=user_id, content=content)
-    session.add(note)
+    statement = (
+        insert(Note)
+        .values(user_id=user_id, content=content, source_key=source_key)
+        .on_conflict_do_nothing(constraint="notes_user_id_source_key_key")
+        .returning(Note)
+    )
+    note = await session.scalar(statement)
+    if note is None:  # 이미 저장한 번호면 기존 메모를 찾는다
+        note = await session.scalar(
+            select(Note).where(Note.user_id == user_id, Note.source_key == source_key)
+        )
     await session.commit()
-    await session.refresh(note)
+    assert note is not None
     return note
 
 

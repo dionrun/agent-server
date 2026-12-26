@@ -51,7 +51,8 @@ async def run(
         async for part in agent.astream(
             input=given,
             config={
-                "configurable": {"thread_id": str(thread.id), "recursion_limit": 20}
+                "configurable": {"thread_id": str(thread.id)},
+                "recursion_limit": 20,
             },
             context=Context(user_id=thread.user_id),
             stream_mode=["messages", "updates"],
