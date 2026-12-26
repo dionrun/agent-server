@@ -27,7 +27,7 @@ async def create_user(session: AsyncSession) -> str:
 
 
 async def current_user(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: Annotated[AsyncSession, Depends(get_session, scope="function")],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
     if credentials:

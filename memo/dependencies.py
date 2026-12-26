@@ -11,7 +11,8 @@ from memo.core.auth import current_user
 from memo.core.db import get_session
 from memo.models import Thread, User
 
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# scope="function": 응답(SSE)이 끝날 때가 아니라 시작하기 전에 DB 연결을 돌려준다.
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 UserDep = Annotated[User, Depends(current_user)]
 
 
