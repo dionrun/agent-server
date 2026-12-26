@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>메모 비서 데모</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, currentColor 18%, transparent);
+        --accent: #3b6fd8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100dvh;
+        display: grid;
+        grid-template-columns: 1fr 280px;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main,
+      aside {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      aside {
+        border-left: 1px solid var(--line);
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0;
+      }
+      .scroll {
+        flex: 1;
+        overflow: auto;
+        padding: 16px;
+      }
+      .msg {
+        max-width: 75%;
+        width: fit-content;
+        margin-bottom: 10px;
+        padding: 8px 12px;
+        border-radius: 12px;
+        white-space: pre-wrap;
+        border: 1px solid var(--line);
+      }
+      .user {
+        margin-left: auto;
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .error {
+        color: #d64545;
+        border-color: #d64545;
+      }
+      .trace {
+        font:
+          12px/1.6 ui-monospace,
+          monospace;
+        opacity: 0.65;
+        margin: 0 0 6px 4px;
+        overflow-wrap: anywhere;
+      }
+      .approval button {
+        margin: 8px 8px 0 0;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        padding: 12px 16px;
+        border-top: 1px solid var(--line);
+      }
+      input {
+        flex: 1;
+        font: inherit;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+      }
+      button {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .note {
+        border-bottom: 1px solid var(--line);
+        padding: 8px 0;
+      }
+      .note small {
+        opacity: 0.6;
+        display: block;
+      }
+      .examples {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 0 16px 8px;
+      }
+      @media (max-width: 700px) {
+        body {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>메모 비서</h1>
+        <button id="new-thread" type="button">새 대화</button>
+      </header>
+      <div class="scroll" id="log" aria-live="polite"></div>
+      <div class="examples" id="examples"></div>
+      <form id="form">
+        <input
+          id="text"
+          placeholder="예: 메모: 우유 사기"
+          autocomplete="off"
+          maxlength="4000"
+          required
+        />
+        <button id="send">보내기</button>
+      </form>
+    </main>
+    <aside>
+      <header>
+        <h1>저장된 메모</h1>
+        <button id="refresh" type="button">새로고침</button>
+      </header>
+      <div class="scroll" id="notes"></div>
+    </aside>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const store = {
+        get: (k) => localStorage.getItem('memo-demo-' + k),
+        set: (k, v) => localStorage.setItem('memo-demo-' + k, v),
+        drop: (k) => localStorage.removeItem('memo-demo-' + k),
+      };
+
+      // 화면에 말풍선 추가. 서버에서 온 글은 textContent로만 넣는다(XSS 방지).
+      function bubble(kind, text = '') {
+        const el = document.createElement('div');
+        el.className = 'msg ' + kind;
+        el.textContent = text;
+        $('log').append(el);
+        $('log').scrollTop = $('log').scrollHeight;
+        return el;
+      }
+
+      // 토큰을 붙여 호출한다. 토큰이 없거나 틀리면(401) 새 사용자를 만든다.
+      async function api(path, options = {}, retry = true) {
+        if (!store.get('token')) {
+          const res = await fetch('/users', { method: 'POST' });
+          if (!res.ok) throw new Error(`POST /users → ${res.status}`);
+          store.set('token', (await res.json()).token);
+          store.drop('thread');
+        }
+        const res = await fetch(path, {
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + store.get('token'),
+          },
+        });
+        if (res.status === 401 && retry) {
+          store.drop('token');
+          return api(path, options, false);
+        }
+        return res;
+      }
+
+      async function threadId() {
+        if (!store.get('thread')) {
+          const res = await api('/threads', { method: 'POST' });
+          if (!res.ok) throw new Error(`POST /threads → ${res.status}`);
+          store.set('thread', (await res.json()).id);
+        }
+        return store.get('thread');
+      }
+
+      // SSE를 읽는다. EventSource는 GET만 되므로 fetch의 스트림을 직접 자른다.
+      async function* events(res) {
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          buffer = (buffer + value).replace(/\r\n/g, '\n');
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop(); // 마지막 조각은 아직 덜 온 것
+          for (const block of blocks) {
+            let event = 'message';
+            const data = [];
+            for (const line of block.split('\n')) {
+              if (line.startsWith('event:')) event = line.slice(6).trim();
+              if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+            }
+            if (data.length) yield { event, data: JSON.parse(data.join('\n')) };
+          }
+        }
+      }
+
+      function setBusy(busy) {
+        for (const el of [$('send'), $('new-thread')]) el.disabled = busy;
+        for (const el of $('examples').children) el.disabled = busy;
+      }
+
+      // 답변 위에 작은 글씨로 그래프 흐름과 도구 호출을 보여준다.
+      function makeTrace(start) {
+        const box = document.createElement('div');
+        box.className = 'trace';
+        const flow = document.createElement('div');
+        flow.textContent = start;
+        box.append(flow);
+        $('log').append(box);
+        const line = (text) => {
+          const el = document.createElement('div');
+          el.textContent = text;
+          box.append(el);
+        };
+        return {
+          step: (name) => (flow.textContent += ' → ' + name),
+          node({ node, tool_calls, tool_results }) {
+            this.step(node);
+            for (const call of tool_calls) line(`🔧 ${call.name}(${JSON.stringify(call.args)})`);
+            for (const result of tool_results) line(`↳ ${result.name}: ${result.content}`);
+            $('log').scrollTop = $('log').scrollHeight;
+          },
+        };
+      }
+
+      // body는 {text} 또는 {approve}
+      async function run(body, retry = true) {
+        setBusy(true);
+        let answer;
+        const trace = makeTrace('approve' in body ? '재개' : 'START');
+        try {
+          const res = await api(`/threads/${await threadId()}/runs`, {
+            method: 'POST',
+            body: JSON.stringify(body),
+          });
+          if (res.status === 404 && retry) {
+            // DB를 새로 만들어 대화가 사라진 경우
+            store.drop('thread');
+            return await run(body, false);
+          }
+          if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+          let finished = false;
+          for await (const { event, data } of events(res)) {
+            if (event === 'node') {
+              trace.node(data);
+            } else if (event === 'token') {
+              answer ??= bubble('bot');
+              answer.textContent += data;
+              $('log').scrollTop = $('log').scrollHeight;
+            } else if (event === 'approval') {
+              finished = true;
+              trace.step('⏸ 승인 대기');
+              askApproval(data);
+            } else if (event === 'error') {
+              finished = true;
+              bubble('error', typeof data === 'string' ? data : JSON.stringify(data));
+            } else if (event === 'done') {
+              if (!finished) trace.step('END');
+              finished = true;
+            }
+          }
+          if (!finished)
+            bubble('error', '응답이 중간에 끊겼어요. 서버 터미널의 오류를 확인하세요.');
+        } catch (error) {
+          bubble('error', error.message);
+        } finally {
+          setBusy(false);
+          loadNotes();
+        }
+      }
+
+      // 6단계: 삭제 전 승인
+      function askApproval(data) {
+        const box = bubble('bot approval', `${data.note_id}번 메모를 삭제할까요?`);
+        box.append(document.createElement('br'));
+        for (const [label, approve] of [
+          ['삭제', true],
+          ['취소', false],
+        ]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = label;
+          button.onclick = () => {
+            box.querySelectorAll('button').forEach((b) => (b.disabled = true));
+            run({ approve });
+          };
+          box.append(button);
+        }
+      }
+
+      async function loadNotes() {
+        try {
+          const res = await api('/notes');
+          if (!res.ok) throw new Error(`GET /notes → ${res.status}`);
+          const notes = await res.json();
+          $('notes').replaceChildren(
+            ...notes.map((note) => {
+              const el = document.createElement('div');
+              el.className = 'note';
+              el.textContent = note.content;
+              const meta = document.createElement('small');
+              meta.textContent = `${note.id}번 · ${new Date(note.created_at).toLocaleString('ko-KR')}`;
+              el.append(meta);
+              return el;
+            }),
+          );
+          if (!notes.length) $('notes').textContent = '아직 메모가 없어요.';
+        } catch (error) {
+          $('notes').textContent = error.message;
+        }
+      }
+
+      $('form').onsubmit = (e) => {
+        e.preventDefault();
+        const text = $('text').value.trim();
+        if (!text || $('send').disabled) return;
+        $('text').value = '';
+        bubble('user', text);
+        run({ text });
+      };
+      $('new-thread').onclick = () => {
+        store.drop('thread');
+        $('log').replaceChildren();
+        $('text').focus();
+      };
+      $('refresh').onclick = loadNotes;
+      for (const example of ['안녕', '메모: 우유 사기', '찾기: 우유']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = example;
+        button.onclick = () => {
+          $('text').value = example;
+          $('form').requestSubmit();
+        };
+        $('examples').append(button);
+      }
+      loadNotes();
+    </script>
+  </body>
+</html>
