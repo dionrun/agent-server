@@ -147,6 +147,7 @@
           required
         />
         <button id="send">보내기</button>
+        <button id="send-job" type="button">백그라운드</button>
       </form>
     </main>
     <aside>
@@ -228,7 +229,7 @@
       }
 
       function setBusy(busy) {
-        for (const el of [$('send'), $('new-thread')]) el.disabled = busy;
+        for (const el of [$('send'), $('send-job'), $('new-thread')]) el.disabled = busy;
         for (const el of $('examples').children) el.disabled = busy;
       }
 
@@ -283,7 +284,7 @@
             } else if (event === 'approval') {
               finished = true;
               trace.step('⏸ 승인 대기');
-              askApproval(data);
+              askApproval(`${data.note_id}번 메모를 삭제할까요?`);
             } else if (event === 'error') {
               finished = true;
               bubble('error', typeof data === 'string' ? data : JSON.stringify(data));
@@ -302,9 +303,51 @@
         }
       }
 
+      // 8단계: 작업만 맡기고(POST), 상태는 1초마다 물어본다(GET). 실행은 워커가 한다.
+      async function runJob(text, retry = true) {
+        try {
+          const res = await api(`/jobs/${await threadId()}`, {
+            method: 'POST',
+            body: JSON.stringify({ text }),
+          });
+          if (res.status === 404 && retry) {
+            store.drop('thread');
+            return await runJob(text, false);
+          }
+          if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+          let job = await res.json();
+          const trace = makeTrace(`작업 #${job.id} ${job.status}`);
+          const box = $('log').lastElementChild;
+          let last = job.status;
+          let ticks = 0;
+          const hint = document.createElement('div');
+          while (job.status === 'queued' || job.status === 'running') {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (!box.isConnected) return; // '새 대화'를 누르면 조회를 멈춘다
+            const poll = await api(`/jobs/${job.id}`);
+            if (!poll.ok) throw new Error(`GET /jobs/${job.id} → ${poll.status}`);
+            job = await poll.json();
+            if (job.status !== 'queued') hint.remove();
+            if (job.status !== last) trace.step((last = job.status));
+            else if (job.status === 'queued' && ++ticks === 5) {
+              hint.textContent =
+                '계속 queued면 워커가 켜져 있는지 확인하세요: uv run python -m memo.worker';
+              box.append(hint);
+            }
+          }
+          if (job.status === 'done') bubble('bot', job.output ?? '');
+          else if (job.status === 'waiting')
+            askApproval('이 작업은 삭제 승인이 필요해요. 삭제할까요?');
+          else bubble('error', '작업이 실패했어요. 워커 터미널의 오류를 확인하세요.');
+          loadNotes();
+        } catch (error) {
+          bubble('error', error.message);
+        }
+      }
+
       // 6단계: 삭제 전 승인
-      function askApproval(data) {
-        const box = bubble('bot approval', `${data.note_id}번 메모를 삭제할까요?`);
+      function askApproval(question) {
+        const box = bubble('bot approval', question);
         box.append(document.createElement('br'));
         for (const [label, approve] of [
           ['삭제', true],
@@ -350,6 +393,13 @@
         $('text').value = '';
         bubble('user', text);
         run({ text });
+      };
+      $('send-job').onclick = () => {
+        const text = $('text').value.trim();
+        if (!text || $('send').disabled) return;
+        $('text').value = '';
+        bubble('user', text);
+        runJob(text);
       };
       $('new-thread').onclick = () => {
         store.drop('thread');

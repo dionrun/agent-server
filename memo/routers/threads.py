@@ -8,7 +8,7 @@ from langchain.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
-from memo.agent.builder import Context
+from memo.agent.builder import Context, get_thread_config
 from memo.dependencies import AgentDep, SessionDep, ThreadDep, UserDep
 from memo.models import Thread
 from memo.schemas.thread import RunIn, ThreadOut
@@ -50,10 +50,7 @@ async def run(
     try:
         async for part in agent.astream(
             input=given,
-            config={
-                "configurable": {"thread_id": str(thread.id)},
-                "recursion_limit": 20,
-            },
+            config=get_thread_config(thread_id=thread.id),
             context=Context(user_id=thread.user_id),
             stream_mode=["messages", "updates"],
             version="v2",

@@ -1,8 +1,10 @@
 import asyncio
 from dataclasses import dataclass
+from uuid import UUID
 
 from langchain.messages import SystemMessage
 from langchain.tools import ToolRuntime, tool
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -77,3 +79,7 @@ def build_agent(checkpointer: AsyncPostgresSaver):
     graph.add_edge("tools", "model")
 
     return graph.compile(checkpointer=checkpointer)
+
+
+def get_thread_config(thread_id: UUID) -> RunnableConfig:
+    return {"configurable": {"thread_id": str(thread_id)}, "recursion_limit": 20}
