@@ -3,20 +3,16 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-from memo.agent.builder import build_agent
-from memo.core.config import settings
+from memo.agent.builder import open_agent
 from memo.core.db import engine
 from memo.routers import jobs, notes, threads, users
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    url = settings.database_url.replace("+psycopg", "")
-    async with AsyncPostgresSaver.from_conn_string(url) as checkpointer:
-        await checkpointer.setup()
-        app.state.agent = build_agent(checkpointer)
+    async with open_agent() as agent:
+        app.state.agent = agent
         yield
     await engine.dispose()
 

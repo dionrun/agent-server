@@ -1,5 +1,8 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from langchain.messages import SystemMessage
@@ -7,6 +10,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import interrupt
 
@@ -79,6 +83,15 @@ def build_agent(checkpointer: AsyncPostgresSaver):
     graph.add_edge("tools", "model")
 
     return graph.compile(checkpointer=checkpointer)
+
+
+@asynccontextmanager
+async def open_agent() -> AsyncIterator[CompiledStateGraph[Any, Context]]:
+    """체크포인터에 연결해 에이전트를 만든다. 서버와 워커가 함께 쓴다."""
+    url = settings.database_url.replace("+psycopg", "")
+    async with AsyncPostgresSaver.from_conn_string(url) as checkpointer:
+        await checkpointer.setup()
+        yield build_agent(checkpointer)
 
 
 def get_thread_config(thread_id: UUID) -> RunnableConfig:
